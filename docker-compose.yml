@@ -1,0 +1,32 @@
+# Base MariaDB du projet Serenitly, identique sur tous les postes.
+# Lancer : pnpm db:up    Arrêter : docker compose stop
+# Attention : docker compose down -v supprime le volume, donc toutes les données.
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: root_dev_password
+      MARIADB_DATABASE: serenitly
+    ports:
+      - '127.0.0.1:3306:3306'
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  adminer:
+    image: adminer:latest
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:

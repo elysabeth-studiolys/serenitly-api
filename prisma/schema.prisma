@@ -1,0 +1,11 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// Palier S2 : traduire ici le MCD Serenitly (User, MoodEntry, JournalEntry, MetricNote,
+// FavoriteQuote, Habit, HabitCompletion, Project, Task).
