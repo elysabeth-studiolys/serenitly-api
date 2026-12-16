@@ -7,5 +7,208 @@ datasource db {
   provider = "mysql"
 }
 
-// Palier S2 : traduire ici le MCD Serenitly (User, MoodEntry, JournalEntry, MetricNote,
-// FavoriteQuote, Habit, HabitCompletion, Project, Task).
+// Serenitly : traduction du MCD V1 (Elysabeth Patrigot).
+// Identifiants : UUID générés par l'application (CHAR(36)), jamais par la base,
+// pour qu'un enregistrement créé hors ligne garde son identifiant une fois synchronisé.
+// Champs de synchronisation sur chaque table : createdAt, updatedAt (modifié côté app),
+// serverUpdatedAt (modifié par le serveur), deletedAt (suppression logique).
+
+enum MetricType {
+  mood
+  motivation
+  sleep
+}
+
+enum Priority {
+  low
+  medium
+  high
+  urgent
+}
+
+model User {
+  id              String    @id @db.Char(36)
+  email           String    @unique @db.VarChar(255)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
+  nickname        String?   @db.VarChar(50)
+  roles           Json
+  healthConsentAt DateTime? @map("health_consent_at") @db.DateTime(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  moodEntries    MoodEntry[]
+  journalEntries JournalEntry[]
+  metricNotes    MetricNote[]
+  quotes         Quote[]
+  habits         Habit[]
+  projects       Project[]
+  tasks          Task[]
+  refreshTokens  RefreshToken[]
+
+  @@map("users")
+}
+
+model MoodEntry {
+  id              String    @id @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  date            DateTime  @db.Date
+  mood            Int       @db.TinyInt
+  motivation      Int       @db.TinyInt
+  sleep           Int       @db.TinyInt
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Règle de gestion : un seul check-in par utilisateur et par jour
+  @@unique([userId, date])
+  @@map("mood_entries")
+}
+
+model JournalEntry {
+  id              String    @id @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  content         String    @db.Text
+  tags            Json
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("journal_entries")
+}
+
+model MetricNote {
+  id              String     @id @db.Char(36)
+  userId          String     @map("user_id") @db.Char(36)
+  metricType      MetricType @map("metric_type")
+  weekStart       DateTime   @map("week_start") @db.Date
+  content         String     @db.Text
+  createdAt       DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime   @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime   @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime?  @map("deleted_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("metric_notes")
+}
+
+model Quote {
+  id              String    @id @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  quoteText       String    @map("quote_text") @db.VarChar(500)
+  author          String?   @db.VarChar(100)
+  isFavorite      Boolean
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Règle de gestion : une citation n'est mise en favori qu'une fois
+  @@unique([userId, quoteText])
+  @@map("quotes")
+}
+
+model Habit {
+  id              String    @id @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  name            String    @db.VarChar(100)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completions HabitCompletion[]
+
+  @@index([userId])
+  @@map("habits")
+}
+
+model HabitCompletion {
+  id              String    @id @db.Char(36)
+  habitId         String    @map("habit_id") @db.Char(36)
+  date            DateTime  @db.Date
+  isCompleted     Boolean   @map("is_completed")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  // Règle de gestion : un seul suivi par habitude et par jour
+  @@unique([habitId, date])
+  @@map("habit_completions")
+}
+
+model Project {
+  id              String    @id @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  title           String    @db.VarChar(150)
+  category        String?   @db.VarChar(50)
+  description     String?   @db.Text
+  dueDate         DateTime? @map("due_date") @db.Date
+  isDone          Boolean   @default(false) @map("is_done")
+  priority        Priority  @default(medium)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+
+  @@index([userId])
+  @@map("projects")
+}
+
+model Task {
+  id              String    @id @db.Char(36)
+  // Association « possède » : volontairement redondante avec User -> Project -> Task
+  userId          String    @map("user_id") @db.Char(36)
+  projectId       String?   @map("project_id") @db.Char(36)
+  title           String    @db.VarChar(150)
+  dueDate         DateTime? @map("due_date") @db.Date
+  isDone          Boolean   @default(false) @map("is_done")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
+  serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
+  deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Restrict (et pas Cascade) : MariaDB refuse un CHECK sur une colonne de clé étrangère à action en cascade
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([projectId])
+  @@map("tasks")
+}
+
+// Table technique de l'authentification, hors MCD (notée par Elysabeth).
+// On ne stocke jamais le refresh token lui-même, seulement son empreinte SHA-256.
+model RefreshToken {
+  id         String    @id @db.Char(36)
+  userId     String    @map("user_id") @db.Char(36)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  deviceName String?   @map("device_name") @db.VarChar(100)
+  expiresAt  DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt  DateTime? @map("revoked_at") @db.DateTime(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
