@@ -107,7 +107,7 @@ model Quote {
   userId          String    @map("user_id") @db.Char(36)
   quoteText       String    @map("quote_text") @db.VarChar(500)
   author          String?   @db.VarChar(100)
-  isFavorite      Boolean
+  isFavorite      Boolean   @default(false)
   createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
   serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)

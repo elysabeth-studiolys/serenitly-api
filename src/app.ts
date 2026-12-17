@@ -8,12 +8,17 @@ import projectsRouter from './modules/projects/projects.routes.js'
 import tasksRouter from './modules/tasks/tasks.routes.js'
 import { logger } from './middlewares/logger.js'
 import { errorHandler } from './middlewares/error-handler.js'
+import { docsRouter } from './docs/docs.routes.js'
 
 export function createApp() {
   const app = express()
 
   app.use(logger)
-  app.use(express.json())
+  
+  app.use('/api', docsRouter)
+
+  app.use(express.json({ limit: '100kb'}))
+
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' })
   })
