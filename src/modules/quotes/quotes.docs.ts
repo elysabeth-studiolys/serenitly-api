@@ -19,7 +19,7 @@ export const quotesPaths = {
     get: {
       tags: ['Citations'],
       summary: 'Lire une citation du catalogue',
-      responses: { 200: ok('La citation', ref('Quote')), 404: err('Citation introuvable') },
+      responses: { 200: ok('La citation', ref('Quote')), 400: err('Identifiant qui n’est pas un UUID'), 404: err('Citation introuvable') },
     },
   },
 }

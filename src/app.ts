@@ -1,4 +1,7 @@
 import express from 'express'
+import helmet from 'helmet'
+import cors from 'cors'
+import { env } from './config/env.js'
 import quotesRouter from './modules/quotes/quotes.routes.js'
 import favoriteQuotesRouter from './modules/favorite-quotes/favorite-quotes.routes.js'
 import moodEntriesRouter from './modules/mood-entries/mood-entries.routes.js'
@@ -8,17 +11,22 @@ import habitsRouter from './modules/habits/habits.routes.js'
 import projectsRouter from './modules/projects/projects.routes.js'
 import tasksRouter from './modules/tasks/tasks.routes.js'
 import { logger } from './middlewares/logger.js'
-import { errorHandler } from './middlewares/error-handler.js'
+import { errorHandler, notFoundHandler } from './middlewares/error-handler.js'
 import { docsRouter } from './docs/docs.routes.js'
 
 export function createApp() {
   const app = express()
 
+  // L'ordre compte : chaque requête traverse ces middlewares de haut en bas
   app.use(logger)
-  
+
+  // La doc passe avant Helmet : sa politique CSP bloquerait les scripts de Scalar (page blanche)
   app.use('/api', docsRouter)
 
-  app.use(express.json({ limit: '100kb'}))
+  app.use(helmet())
+  // CORS ne concerne que les navigateurs : l'app Flutter n'envoie pas d'en-tête Origin
+  app.use(cors({ origin: env.CORS_ORIGINS }))
+  app.use(express.json({ limit: '100kb' }))
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' })
@@ -32,7 +40,9 @@ export function createApp() {
   app.use('/api/habits', habitsRouter)
   app.use('/api/projects', projectsRouter)
   app.use('/api/tasks', tasksRouter)
-  
+
+  // En dernier : 404 pour les routes inconnues, puis le gestionnaire d'erreurs
+  app.use(notFoundHandler)
   app.use(errorHandler)
 
   return app
