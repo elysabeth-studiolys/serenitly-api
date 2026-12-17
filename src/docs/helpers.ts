@@ -12,3 +12,13 @@ export const json = (schema: object) => ({ content: { 'application/json': { sche
 export const ok = (description: string, schema: object) => ({ description, ...json(schema) })
 
 export const err = (description: string) => ({ description, ...json(ref('Error')) })
+
+export const body = (name: string) => ({ required: true, ...json(ref(name)) })
+
+export const idParam = (what: string) => ({
+  name: 'id',
+  in: 'path',
+  required: true,
+  description: `Identifiant ${what}`,
+  schema: { type: 'string', format: 'uuid' },
+})

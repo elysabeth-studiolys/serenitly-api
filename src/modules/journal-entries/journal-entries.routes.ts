@@ -1,8 +1,9 @@
 import type { Response, Request } from "express";
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
-import { sendError } from "../../lib/http.js";
+import { sendError, validate } from "../../lib/http.js";
 import { DEMO_USER_ID } from "../../lib/demo-user.js";
+import { createJournalEntrySchema, updateJournalEntrySchema } from "./journal-entries.schema.js";
 
 const select = { id: true, content: true, tags: true, createdAt: true, updatedAt: true } as const
 
@@ -18,14 +19,11 @@ router.get('/', async (_req: Request, res: Response) => {
 });
 
 router.post('/', async (req: Request, res: Response) => {
-    const { id, content, tags } = req.body ?? {}
-    if (typeof content !== 'string' || content.trim() === '') {
-        sendError(res, 400, 'BAD_REQUEST', 'content est requis')
-        return
-    }
+    const data = validate(createJournalEntrySchema, req.body, res)
+    if (!data) return
 
     const entry = await prisma.journalEntry.create({
-        data: { id: id ?? crypto.randomUUID(), userId: DEMO_USER_ID, content: content.trim(), tags: tags ?? [] },
+        data: { id: data.id ?? crypto.randomUUID(), userId: DEMO_USER_ID, content: data.content, tags: data.tags ?? [] },
         select,
     })
     res.status(201).location(`/api/journal-entries/${entry.id}`).json(entry)
@@ -44,12 +42,13 @@ router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
 });
 
 router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
-    const { content, tags } = req.body ?? {}
+    const data = validate(updateJournalEntrySchema, req.body, res)
+    if (!data) return
 
     const where = { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null }
     const { count } = await prisma.journalEntry.updateMany({
         where,
-        data: { content, tags, updatedAt: new Date() },
+        data: { ...data, updatedAt: new Date() },
     })
     if (count === 0) {
         sendError(res, 404, 'NOT_FOUND', 'Entrée de journal introuvable')

@@ -1,7 +1,5 @@
 import { z } from 'zod'
 
-// Un schéma Zod sert deux fois : valider les données reçues, et générer la documentation OpenAPI.
-
 export const quoteSchema = z
   .object({
     id: z.uuid(),

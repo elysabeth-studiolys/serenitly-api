@@ -1,13 +1,16 @@
 import type { Response, Request } from "express";
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
-import { sendError } from "../../lib/http.js";
+import { sendError, validate } from "../../lib/http.js";
 import { DEMO_USER_ID } from "../../lib/demo-user.js";
+import { toDay, today } from "../../lib/dates.js";
+import { createMoodEntrySchema, updateMoodEntrySchema } from "./mood-entries.schema.js";
 
 // Check-in quotidien : un seul par jour (doublon -> 409 via errorHandler)
 const select = { id: true, date: true, mood: true, motivation: true, sleep: true, updatedAt: true } as const
 
-const isScore = (value: unknown) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10
+type MoodEntry = { id: string; date: Date; mood: number; motivation: number; sleep: number; updatedAt: Date }
+const format = (entry: MoodEntry) => ({ ...entry, date: toDay(entry.date) })
 
 const router = Router()
 
@@ -17,21 +20,31 @@ router.get('/', async (_req: Request, res: Response) => {
         select,
         orderBy: { date: 'desc' },
     })
-    res.json(entries)
+    res.json(entries.map(format))
 });
 
 router.post('/', async (req: Request, res: Response) => {
-    const { id, date, mood, motivation, sleep } = req.body ?? {}
-    if (!date || !isScore(mood) || !isScore(motivation) || !isScore(sleep)) {
-        sendError(res, 400, 'BAD_REQUEST', 'date, et mood / motivation / sleep de 0 à 10, sont requis')
+    const data = validate(createMoodEntrySchema, req.body, res)
+    if (!data) return
+
+    // Règle de gestion : pas de check-in pour un jour qui n'est pas encore arrivé
+    if (data.date > today()) {
+        sendError(res, 400, 'BAD_REQUEST', 'Impossible de créer un check-in dans le futur')
         return
     }
 
     const entry = await prisma.moodEntry.create({
-        data: { id: id ?? crypto.randomUUID(), userId: DEMO_USER_ID, date: new Date(date), mood, motivation, sleep },
+        data: {
+            id: data.id ?? crypto.randomUUID(),
+            userId: DEMO_USER_ID,
+            date: new Date(data.date),
+            mood: data.mood,
+            motivation: data.motivation,
+            sleep: data.sleep,
+        },
         select,
     })
-    res.status(201).location(`/api/mood-entries/${entry.id}`).json(entry)
+    res.status(201).location(`/api/mood-entries/${entry.id}`).json(format(entry))
 });
 
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
@@ -43,40 +56,27 @@ router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
         sendError(res, 404, 'NOT_FOUND', 'Check-in introuvable')
         return
     }
-    res.json(entry)
+    res.json(format(entry))
 });
 
 router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
-    const { mood, motivation, sleep } = req.body ?? {}
-    if ([mood, motivation, sleep].some((value) => value !== undefined && !isScore(value))) {
-        sendError(res, 400, 'BAD_REQUEST', 'Les notes vont de 0 à 10')
-        return
-    }
+    const data = validate(updateMoodEntrySchema, req.body, res)
+    if (!data) return
 
-    // Les champs undefined sont ignorés par Prisma
     const where = { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null }
     const { count } = await prisma.moodEntry.updateMany({
         where,
-        data: { mood, motivation, sleep, updatedAt: new Date() },
+        data: { ...data, updatedAt: new Date() },
     })
     if (count === 0) {
         sendError(res, 404, 'NOT_FOUND', 'Check-in introuvable')
         return
     }
-    res.json(await prisma.moodEntry.findFirst({ where, select }))
+    const entry = await prisma.moodEntry.findFirst({ where, select })
+    res.json(entry && format(entry))
 });
 
-router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
-    const now = new Date()
-    const { count } = await prisma.moodEntry.updateMany({
-        where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
-        data: { deletedAt: now, updatedAt: now },
-    })
-    if (count === 0) {
-        sendError(res, 404, 'NOT_FOUND', 'Check-in introuvable')
-        return
-    }
-    res.status(204).end()
-});
+// Pas de DELETE : dans l'app, un check-in se modifie mais ne se supprime pas.
+// Un check-in supprimé bloquerait son jour à cause de @@unique([userId, date]).
 
 export default router

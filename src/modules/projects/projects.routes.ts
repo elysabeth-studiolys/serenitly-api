@@ -1,8 +1,10 @@
 import type { Response, Request } from "express";
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
-import { sendError } from "../../lib/http.js";
+import { sendError, validate } from "../../lib/http.js";
 import { DEMO_USER_ID } from "../../lib/demo-user.js";
+import { toDateOrNull, toDayOrNull } from "../../lib/dates.js";
+import { createProjectSchema, updateProjectSchema } from "./projects.schema.js";
 
 const select = {
     id: true,
@@ -15,8 +17,10 @@ const select = {
     updatedAt: true,
 } as const
 
-// null efface la date, undefined ne la touche pas
-const toDate = (value: unknown) => (value === undefined || value === null ? value : new Date(value as string))
+const taskSelect = { id: true, title: true, dueDate: true, isDone: true, updatedAt: true } as const
+
+// L'échéance est renvoyée au format YYYY-MM-DD, comme dans la doc
+const format = <T extends { dueDate: Date | null }>(item: T) => ({ ...item, dueDate: toDayOrNull(item.dueDate) })
 
 const router = Router()
 
@@ -26,64 +30,51 @@ router.get('/', async (_req: Request, res: Response) => {
         select,
         orderBy: { createdAt: 'desc' },
     })
-    res.json(projects)
+    res.json(projects.map(format))
 });
 
 router.post('/', async (req: Request, res: Response) => {
-    const { id, title, category, description, dueDate, isDone, priority } = req.body ?? {}
-    if (typeof title !== 'string' || title.trim() === '') {
-        sendError(res, 400, 'BAD_REQUEST', 'title est requis')
-        return
-    }
+    const data = validate(createProjectSchema, req.body, res)
+    if (!data) return
 
+    const { id, dueDate, ...rest } = data
     const project = await prisma.project.create({
-        data: {
-            id: id ?? crypto.randomUUID(),
-            userId: DEMO_USER_ID,
-            title: title.trim(),
-            category,
-            description,
-            dueDate: toDate(dueDate),
-            isDone,
-            priority,
-        },
+        data: { ...rest, id: id ?? crypto.randomUUID(), userId: DEMO_USER_ID, dueDate: toDateOrNull(dueDate) },
         select,
     })
-    res.status(201).location(`/api/projects/${project.id}`).json(project)
+    res.status(201).location(`/api/projects/${project.id}`).json(format(project))
 });
 
 // Le projet avec ses tâches
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
     const project = await prisma.project.findFirst({
         where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
-        select: {
-            ...select,
-            tasks: {
-                where: { deletedAt: null },
-                select: { id: true, title: true, dueDate: true, isDone: true, updatedAt: true },
-            },
-        },
+        select: { ...select, tasks: { where: { deletedAt: null }, select: taskSelect } },
     })
     if (!project) {
         sendError(res, 404, 'NOT_FOUND', 'Projet introuvable')
         return
     }
-    res.json(project)
+    res.json({ ...format(project), tasks: project.tasks.map(format) })
 });
 
 router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
-    const { title, category, description, dueDate, isDone, priority } = req.body ?? {}
+    const data = validate(updateProjectSchema, req.body, res)
+    if (!data) return
 
+    // dueDate : undefined ne touche pas l'échéance, null l'efface
+    const { dueDate, ...rest } = data
     const where = { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null }
     const { count } = await prisma.project.updateMany({
         where,
-        data: { title, category, description, dueDate: toDate(dueDate), isDone, priority, updatedAt: new Date() },
+        data: { ...rest, dueDate: toDateOrNull(dueDate), updatedAt: new Date() },
     })
     if (count === 0) {
         sendError(res, 404, 'NOT_FOUND', 'Projet introuvable')
         return
     }
-    res.json(await prisma.project.findFirst({ where, select }))
+    const project = await prisma.project.findFirst({ where, select })
+    res.json(project && format(project))
 });
 
 // Suppression logique du projet et de ses tâches
