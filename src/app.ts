@@ -1,5 +1,6 @@
 import express from 'express'
 import quotesRouter from './modules/quotes/quotes.routes.js'
+import favoriteQuotesRouter from './modules/favorite-quotes/favorite-quotes.routes.js'
 import moodEntriesRouter from './modules/mood-entries/mood-entries.routes.js'
 import journalEntriesRouter from './modules/journal-entries/journal-entries.routes.js'
 import metricNotesRouter from './modules/metric-notes/metric-notes.routes.js'
@@ -24,6 +25,7 @@ export function createApp() {
   })
 
   app.use('/api/quotes', quotesRouter)
+  app.use('/api/favorite-quotes', favoriteQuotesRouter)
   app.use('/api/mood-entries', moodEntriesRouter)
   app.use('/api/journal-entries', journalEntriesRouter)
   app.use('/api/metric-notes', metricNotesRouter)

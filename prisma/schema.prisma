@@ -41,7 +41,7 @@ model User {
   moodEntries    MoodEntry[]
   journalEntries JournalEntry[]
   metricNotes    MetricNote[]
-  quotes         Quote[]
+  favoriteQuotes FavoriteQuote[]
   habits         Habit[]
   projects       Project[]
   tasks          Task[]
@@ -102,22 +102,38 @@ model MetricNote {
   @@map("metric_notes")
 }
 
+// Catalogue commun de citations : une citation n'existe qu'une fois dans toute l'app.
+// Pas de userId ni de suppression logique : ce n'est pas une donnée personnelle synchronisée.
+// Rempli par le seed pour l'instant ; l'écriture sera réservée à ROLE_ADMIN.
 model Quote {
+  id        String   @id @db.Char(36)
+  quoteText String   @unique @map("quote_text") @db.VarChar(500)
+  author    String?  @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  favorites FavoriteQuote[]
+
+  @@map("quotes")
+}
+
+// Citations du catalogue mises en favori par une utilisatrice
+model FavoriteQuote {
   id              String    @id @db.Char(36)
   userId          String    @map("user_id") @db.Char(36)
-  quoteText       String    @map("quote_text") @db.VarChar(500)
-  author          String?   @db.VarChar(100)
-  isFavorite      Boolean   @default(false)
+  quoteId         String    @map("quote_id") @db.Char(36)
   createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.DateTime(3)
   serverUpdatedAt DateTime  @updatedAt @map("server_updated_at") @db.DateTime(3)
   deletedAt       DateTime? @map("deleted_at") @db.DateTime(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
-  // Règle de gestion : une citation n'est mise en favori qu'une fois
-  @@unique([userId, quoteText])
-  @@map("quotes")
+  // Règle de gestion : une citation n'est mise en favori qu'une fois par utilisatrice
+  @@unique([userId, quoteId])
+  @@index([quoteId])
+  @@map("favorite_quotes")
 }
 
 model Habit {

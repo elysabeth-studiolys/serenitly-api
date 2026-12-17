@@ -104,11 +104,20 @@ async function main() {
     },
   })
 
-  await prisma.quote.createMany({
-    data: [
-      { quoteText: 'On ne voit bien qu’avec le cœur', author: 'Antoine de Saint-Exupéry', isFavorite: true},
-      { quoteText: 'Sois doux avec toi-même', author: null, isFavorite: false},
-    ].map((quote) => ({ id: randomUUID(), userId, ...quote })),
+  // Catalogue commun : recréé à chaque seed (les favoris liés sont supprimés en cascade)
+  await prisma.quote.deleteMany()
+  const quotes = [
+    { quoteText: 'On ne voit bien qu’avec le cœur.', author: 'Antoine de Saint-Exupéry' },
+    { quoteText: 'Sois doux avec toi-même.', author: null },
+    { quoteText: 'Respire. C’est juste une mauvaise journée, pas une mauvaise vie.', author: null },
+    { quoteText: 'Sauf la naissance, tout le reste peut s’acquérir par le talent, le savoir, l’intelligence, le génie.', author: 'Fiodor Dostoïevski' },
+    { quoteText: 'Le bonheur n’est pas une destination, c’est une façon de voyager.', author: 'Margaret Lee Runbeck' },
+  ].map((quote) => ({ id: randomUUID(), ...quote }))
+  await prisma.quote.createMany({ data: quotes })
+
+  // Deux citations du catalogue en favori pour le compte de démo
+  await prisma.favoriteQuote.createMany({
+    data: [quotes[0]!, quotes[3]!].map((quote) => ({ id: randomUUID(), userId, quoteId: quote.id })),
   })
 
   console.log(`Seed OK : ${EMAIL}`)

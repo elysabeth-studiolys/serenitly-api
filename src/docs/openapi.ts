@@ -1,3 +1,4 @@
+import { favoriteQuotesPaths, favoriteQuotesSchemas } from '../modules/favorite-quotes/favorite-quotes.docs.js'
 import { habitsPaths, habitsSchemas } from '../modules/habits/habits.docs.js'
 import { journalEntriesPaths, journalEntriesSchemas } from '../modules/journal-entries/journal-entries.docs.js'
 import { metricNotesPaths, metricNotesSchemas } from '../modules/metric-notes/metric-notes.docs.js'
@@ -23,7 +24,8 @@ export const openApiDocument = {
     { name: 'Habitudes', description: 'Habitudes et leur suivi jour par jour' },
     { name: 'Projets', description: 'Projets et leurs tâches' },
     { name: 'Tâches', description: 'Tâches simples et tâches de projet' },
-    { name: 'Citations', description: 'Citations mises en favori' },
+    { name: 'Citations', description: 'Catalogue commun de citations, en lecture seule' },
+    { name: 'Citations favorites', description: 'Citations du catalogue mises en favori par l’utilisatrice' },
   ],
   components: {
     schemas: {
@@ -34,6 +36,7 @@ export const openApiDocument = {
       ...projectsSchemas,
       ...tasksSchemas,
       ...quotesSchemas,
+      ...favoriteQuotesSchemas,
       Error: {
         type: 'object',
         properties: {
@@ -62,5 +65,6 @@ export const openApiDocument = {
     ...projectsPaths,
     ...tasksPaths,
     ...quotesPaths,
+    ...favoriteQuotesPaths,
   },
 }
