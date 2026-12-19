@@ -5,9 +5,12 @@ import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import { PrismaMariaDb } from '@prisma/adapter-mariadb'
 import { PrismaClient } from '../src/generated/prisma/client.js'
+import { hashPassword } from '../src/lib/password.js'
 
 const EMAIL = 'demo@serenitly.test'
-// Id fixe : le même que DEMO_USER_ID dans src/lib/demo-user.ts
+// Mot de passe de développement uniquement, pour se connecter avec /api/auth/login
+const PASSWORD = 'demo-serenitly-2026'
+// Id fixe : le compte garde le même id d'un seed à l'autre
 const USER_ID = '00000000-0000-4000-8000-000000000001'
 
 const prisma = new PrismaClient({ adapter: new PrismaMariaDb(process.env.DATABASE_URL!) })
@@ -30,8 +33,7 @@ async function main() {
     data: {
       id: userId,
       email: EMAIL,
-      // Pas encore d'authentification : valeur factice, à remplacer par un vrai hash avec le login
-      passwordHash: 'seed-no-login',
+      passwordHash: await hashPassword(PASSWORD),
       nickname: 'Démo',
       roles: ['ROLE_USER'],
       healthConsentAt: new Date(),

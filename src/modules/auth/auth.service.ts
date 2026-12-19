@@ -18,7 +18,7 @@ export async function register(input: RegisterInput) {
       },
       select: { id: true },
     })
-    return issueTokens(user.id)
+    return issueTokens(user.id, input.deviceName)
   } catch (error) {
     if (isUniqueViolation(error)) throw conflict('Un compte existe déjà avec cet e-mail')
     throw error
@@ -29,27 +29,27 @@ export async function login(input: LoginInput) {
   const user = await prisma.user.findFirst({ where: { email: input.email, deletedAt: null }, select: { id: true, passwordHash: true } })
   const valid = await verifyPassword(input.password, user?.passwordHash)
   // Même message si l'e-mail est inconnu ou si le mot de passe est faux
-  if (!user || !valid) throw unauthorized('Identifiants invalides', 'INVALID_CREDENTIALS')
-  return issueTokens(user.id)
+  if (!user || !valid) throw unauthorized('INVALID_CREDENTIALS')
+  return issueTokens(user.id, input.deviceName)
 }
 
 // Rotation : chaque refresh token ne sert qu'une fois et est remplacé par un nouveau
 export async function refresh(refreshToken: string) {
   const stored = await prisma.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(refreshToken) } })
-  if (!stored) throw unauthorized('Refresh token invalide', 'REFRESH_INVALID')
+  if (!stored) throw unauthorized('REFRESH_INVALID')
 
   if (stored.revokedAt) {
     // Un jeton déjà utilisé revient : il a sans doute été volé. On coupe toutes les sessions.
     await revokeAllSessions(stored.userId)
-    throw unauthorized('Refresh token déjà utilisé, sessions révoquées', 'REFRESH_REUSED')
+    throw unauthorized('REFRESH_REUSED')
   }
-  if (stored.expiresAt < new Date()) throw unauthorized('Refresh token expiré', 'REFRESH_EXPIRED')
+  if (stored.expiresAt < new Date()) throw unauthorized('REFRESH_EXPIRED')
 
   // Condition revokedAt: null : deux requêtes simultanées ne peuvent pas réussir toutes les deux
   const { count } = await prisma.refreshToken.updateMany({ where: { id: stored.id, revokedAt: null }, data: { revokedAt: new Date() } })
   if (count === 0) {
     await revokeAllSessions(stored.userId)
-    throw unauthorized('Refresh token déjà utilisé, sessions révoquées', 'REFRESH_REUSED')
+    throw unauthorized('REFRESH_REUSED')
   }
   return issueTokens(stored.userId, stored.deviceName ?? undefined)
 }

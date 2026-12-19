@@ -1,8 +1,12 @@
 import { Router } from 'express'
+import { requireAuth } from '../../middlewares/auth.js'
 import * as controller from './mood-entries.controller.js'
 
 // Couche routes : l'URL et la méthode, rien d'autre
 const router = Router()
+
+// Données personnelles : jeton obligatoire, et chaque requête est filtrée sur l'utilisateur du jeton
+router.use(requireAuth)
 
 router.get('/', controller.list)
 router.post('/', controller.create)

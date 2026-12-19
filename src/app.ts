@@ -10,6 +10,8 @@ import metricNotesRouter from './modules/metric-notes/metric-notes.routes.js'
 import habitsRouter from './modules/habits/habits.routes.js'
 import projectsRouter from './modules/projects/projects.routes.js'
 import tasksRouter from './modules/tasks/tasks.routes.js'
+import { createAuthRouter } from './modules/auth/auth.routes.js'
+import meRouter from './modules/me/me.routes.js'
 import { logger } from './middlewares/logger.js'
 import { errorHandler, notFoundHandler } from './middlewares/error-handler.js'
 import { docsRouter } from './docs/docs.routes.js'
@@ -18,7 +20,8 @@ export function createApp() {
   const app = express()
 
   // L'ordre compte : chaque requête traverse ces middlewares de haut en bas
-  app.use(logger)
+  // Pas de log de chaque requête pendant les tests : la sortie de Vitest resterait illisible
+  if (env.NODE_ENV !== 'test') app.use(logger)
 
   // La doc passe avant Helmet : sa politique CSP bloquerait les scripts de Scalar (page blanche)
   app.use('/api', docsRouter)
@@ -32,6 +35,8 @@ export function createApp() {
     res.json({ status: 'ok' })
   })
 
+  app.use('/api/auth', createAuthRouter())
+  app.use('/api/me', meRouter)
   app.use('/api/quotes', quotesRouter)
   app.use('/api/favorite-quotes', favoriteQuotesRouter)
   app.use('/api/mood-entries', moodEntriesRouter)

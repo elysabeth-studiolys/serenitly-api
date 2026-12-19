@@ -4,3 +4,7 @@
 CREATE USER IF NOT EXISTS 'serenitly_api'@'%' IDENTIFIED BY 'api_dev_password';
 GRANT SELECT, INSERT, UPDATE, DELETE ON serenitly.* TO 'serenitly_api'@'%';
 FLUSH PRIVILEGES;
+
+-- Base des tests automatisés (pnpm test), recréée à chaque lancement : mêmes droits pour l'API
+GRANT SELECT, INSERT, UPDATE, DELETE ON serenitly_test.* TO 'serenitly_api'@'%';
+FLUSH PRIVILEGES;

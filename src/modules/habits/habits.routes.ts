@@ -2,16 +2,17 @@ import type { Response, Request } from "express";
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { sendError, validate } from "../../lib/http.js";
-import { DEMO_USER_ID } from "../../lib/demo-user.js";
+import { currentUserId, requireAuth } from "../../middlewares/auth.js";
 import { toDay, today } from "../../lib/dates.js";
 import { completionParams, completionsQuery, createHabitSchema, setCompletionSchema, updateHabitSchema } from "./habits.schema.js";
+import { created, noContent, ok } from "../../lib/results.js";
 
 const select = { id: true, name: true, updatedAt: true } as const
 const completionSelect = { id: true, habitId: true, date: true, isCompleted: true, updatedAt: true } as const
 
 // L'habitude existe et appartient à l'utilisatrice
-const findHabit = (id: string) =>
-    prisma.habit.findFirst({ where: { id, userId: DEMO_USER_ID, deletedAt: null }, select })
+const findHabit = (userId: string, id: string) =>
+    prisma.habit.findFirst({ where: { id, userId, deletedAt: null }, select })
 
 // La date du suivi est renvoyée au format YYYY-MM-DD, comme dans la doc
 type Completion = { id: string; habitId: string; date: Date; isCompleted: boolean; updatedAt: Date }
@@ -19,13 +20,16 @@ const formatCompletion = (completion: Completion) => ({ ...completion, date: toD
 
 const router = Router()
 
-router.get('/', async (_req: Request, res: Response) => {
+// Données personnelles : jeton obligatoire, et chaque requête est filtrée sur l'utilisateur du jeton
+router.use(requireAuth)
+
+router.get('/', async (req: Request, res: Response) => {
     const habits = await prisma.habit.findMany({
-        where: { userId: DEMO_USER_ID, deletedAt: null },
+        where: { userId: currentUserId(req), deletedAt: null },
         select,
         orderBy: { createdAt: 'asc' },
     })
-    res.json(habits)
+    ok(res, habits)
 });
 
 router.post('/', async (req: Request, res: Response) => {
@@ -34,19 +38,19 @@ router.post('/', async (req: Request, res: Response) => {
 
     // Doublon d'id : Prisma lève une P2002, transformée en 409 par errorHandler
     const habit = await prisma.habit.create({
-        data: { id: data.id ?? crypto.randomUUID(), userId: DEMO_USER_ID, name: data.name },
+        data: { id: data.id ?? crypto.randomUUID(), userId: currentUserId(req), name: data.name },
         select,
     })
-    res.status(201).location(`/api/habits/${habit.id}`).json(habit)
+    created(res, habit, `/api/habits/${habit.id}`)
 });
 
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
-    const habit = await findHabit(req.params.id)
+    const habit = await findHabit(currentUserId(req), req.params.id)
     if (!habit) {
-        sendError(res, 404, 'NOT_FOUND', 'Habitude introuvable')
+        sendError(res, 'NOT_FOUND', 'Habitude introuvable')
         return
     }
-    res.json(habit)
+    ok(res, habit)
 });
 
 router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
@@ -54,27 +58,27 @@ router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
     if (!data) return
 
     const { count } = await prisma.habit.updateMany({
-        where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
+        where: { id: req.params.id, userId: currentUserId(req), deletedAt: null },
         data: { ...data, updatedAt: new Date() },
     })
     if (count === 0) {
-        sendError(res, 404, 'NOT_FOUND', 'Habitude introuvable')
+        sendError(res, 'NOT_FOUND', 'Habitude introuvable')
         return
     }
-    res.json(await findHabit(req.params.id))
+    ok(res, await findHabit(currentUserId(req), req.params.id))
 });
 
 router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     const now = new Date()
     const { count } = await prisma.habit.updateMany({
-        where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
+        where: { id: req.params.id, userId: currentUserId(req), deletedAt: null },
         data: { deletedAt: now, updatedAt: now },
     })
     if (count === 0) {
-        sendError(res, 404, 'NOT_FOUND', 'Habitude introuvable')
+        sendError(res, 'NOT_FOUND', 'Habitude introuvable')
         return
     }
-    res.status(204).end()
+    noContent(res)
 });
 
 // ---------- Suivis d'une habitude (HabitCompletion) ----------
@@ -83,8 +87,8 @@ router.get('/:id/completions', async (req: Request<{ id: string }>, res: Respons
     const query = validate(completionsQuery, req.query, res)
     if (!query) return
 
-    if (!(await findHabit(req.params.id))) {
-        sendError(res, 404, 'NOT_FOUND', 'Habitude introuvable')
+    if (!(await findHabit(currentUserId(req), req.params.id))) {
+        sendError(res, 'NOT_FOUND', 'Habitude introuvable')
         return
     }
 
@@ -101,7 +105,7 @@ router.get('/:id/completions', async (req: Request<{ id: string }>, res: Respons
         select: completionSelect,
         orderBy: { date: 'desc' },
     })
-    res.json(completions.map(formatCompletion))
+    ok(res, completions.map(formatCompletion))
 });
 
 // PUT idempotent : crée le suivi du jour (201) ou le met à jour (200)
@@ -113,12 +117,12 @@ router.put('/:id/completions/:date', async (req: Request<{ id: string; date: str
 
     // Règle de gestion : on ne coche pas un jour qui n'est pas encore arrivé
     if (params.date > today()) {
-        sendError(res, 400, 'BAD_REQUEST', 'Impossible de cocher une date dans le futur')
+        sendError(res, 'BAD_REQUEST', 'Impossible de cocher une date dans le futur')
         return
     }
 
-    if (!(await findHabit(params.id))) {
-        sendError(res, 404, 'NOT_FOUND', 'Habitude introuvable')
+    if (!(await findHabit(currentUserId(req), params.id))) {
+        sendError(res, 'NOT_FOUND', 'Habitude introuvable')
         return
     }
 
@@ -133,7 +137,7 @@ router.put('/:id/completions/:date', async (req: Request<{ id: string; date: str
             data: { isCompleted: data.isCompleted, updatedAt: new Date(), deletedAt: null },
             select: completionSelect,
         })
-        res.json(formatCompletion(completion))
+        ok(res, formatCompletion(completion))
         return
     }
 
@@ -142,7 +146,7 @@ router.put('/:id/completions/:date', async (req: Request<{ id: string; date: str
         data: { id: data.id ?? crypto.randomUUID(), habitId: params.id, date, isCompleted: data.isCompleted },
         select: completionSelect,
     })
-    res.status(201).json(formatCompletion(completion))
+    created(res, formatCompletion(completion))
 });
 
 export default router

@@ -2,9 +2,10 @@ import type { Response, Request } from "express";
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { sendError, validate } from "../../lib/http.js";
-import { DEMO_USER_ID } from "../../lib/demo-user.js";
+import { currentUserId, requireAuth } from "../../middlewares/auth.js";
 import { toDateOrNull, toDayOrNull } from "../../lib/dates.js";
 import { createProjectSchema, updateProjectSchema } from "./projects.schema.js";
+import { created, noContent, ok } from "../../lib/results.js";
 
 const select = {
     id: true,
@@ -24,13 +25,16 @@ const format = <T extends { dueDate: Date | null }>(item: T) => ({ ...item, dueD
 
 const router = Router()
 
-router.get('/', async (_req: Request, res: Response) => {
+// Données personnelles : jeton obligatoire, et chaque requête est filtrée sur l'utilisateur du jeton
+router.use(requireAuth)
+
+router.get('/', async (req: Request, res: Response) => {
     const projects = await prisma.project.findMany({
-        where: { userId: DEMO_USER_ID, deletedAt: null },
+        where: { userId: currentUserId(req), deletedAt: null },
         select,
         orderBy: { createdAt: 'desc' },
     })
-    res.json(projects.map(format))
+    ok(res, projects.map(format))
 });
 
 router.post('/', async (req: Request, res: Response) => {
@@ -39,23 +43,23 @@ router.post('/', async (req: Request, res: Response) => {
 
     const { id, dueDate, ...rest } = data
     const project = await prisma.project.create({
-        data: { ...rest, id: id ?? crypto.randomUUID(), userId: DEMO_USER_ID, dueDate: toDateOrNull(dueDate) },
+        data: { ...rest, id: id ?? crypto.randomUUID(), userId: currentUserId(req), dueDate: toDateOrNull(dueDate) },
         select,
     })
-    res.status(201).location(`/api/projects/${project.id}`).json(format(project))
+    created(res, format(project), `/api/projects/${project.id}`)
 });
 
 // Le projet avec ses tâches
 router.get('/:id', async (req: Request<{ id: string }>, res: Response) => {
     const project = await prisma.project.findFirst({
-        where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
+        where: { id: req.params.id, userId: currentUserId(req), deletedAt: null },
         select: { ...select, tasks: { where: { deletedAt: null }, select: taskSelect } },
     })
     if (!project) {
-        sendError(res, 404, 'NOT_FOUND', 'Projet introuvable')
+        sendError(res, 'NOT_FOUND', 'Projet introuvable')
         return
     }
-    res.json({ ...format(project), tasks: project.tasks.map(format) })
+    ok(res, { ...format(project), tasks: project.tasks.map(format) })
 });
 
 router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
@@ -64,17 +68,17 @@ router.patch('/:id', async (req: Request<{ id: string }>, res: Response) => {
 
     // dueDate : undefined ne touche pas l'échéance, null l'efface
     const { dueDate, ...rest } = data
-    const where = { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null }
+    const where = { id: req.params.id, userId: currentUserId(req), deletedAt: null }
     const { count } = await prisma.project.updateMany({
         where,
         data: { ...rest, dueDate: toDateOrNull(dueDate), updatedAt: new Date() },
     })
     if (count === 0) {
-        sendError(res, 404, 'NOT_FOUND', 'Projet introuvable')
+        sendError(res, 'NOT_FOUND', 'Projet introuvable')
         return
     }
     const project = await prisma.project.findFirst({ where, select })
-    res.json(project && format(project))
+    ok(res, project && format(project))
 });
 
 // Suppression logique du projet et de ses tâches
@@ -82,19 +86,19 @@ router.delete('/:id', async (req: Request<{ id: string }>, res: Response) => {
     const now = new Date()
     const [{ count }] = await prisma.$transaction([
         prisma.project.updateMany({
-            where: { id: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
+            where: { id: req.params.id, userId: currentUserId(req), deletedAt: null },
             data: { deletedAt: now, updatedAt: now },
         }),
         prisma.task.updateMany({
-            where: { projectId: req.params.id, userId: DEMO_USER_ID, deletedAt: null },
+            where: { projectId: req.params.id, userId: currentUserId(req), deletedAt: null },
             data: { deletedAt: now, updatedAt: now },
         }),
     ])
     if (count === 0) {
-        sendError(res, 404, 'NOT_FOUND', 'Projet introuvable')
+        sendError(res, 'NOT_FOUND', 'Projet introuvable')
         return
     }
-    res.status(204).end()
+    noContent(res)
 });
 
 export default router

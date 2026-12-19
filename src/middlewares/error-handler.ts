@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { Prisma } from "../generated/prisma/client.js";
 import { sendError } from "../lib/http.js";
-import { AppError } from '../lib/errors.js';
+import { AppError, toErrorBody } from '../lib/errors.js';
 
 // Erreurs 4xx levées par Express et body-parser (JSON invalide, body trop gros…) : elles portent un status numérique
 function isClientHttpError(err: unknown): err is { status: number; type?: string } {
@@ -20,38 +20,39 @@ function isClientHttpError(err: unknown): err is { status: number; type?: string
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
     // Nos propres erreurs (badRequest, unauthorized, notFound, conflict…)
     if (err instanceof AppError) {
-        sendError(res, err.status, err.code, err.message, err.details)
+        res.status(err.status).json(err.toBody())
         return
     }
 
     if (isClientHttpError(err)) {
         if (err.type === 'entity.parse.failed') {
-            sendError(res, 400, 'INVALID_JSON', 'Le JSON envoyé est invalide')
+            sendError(res, 'INVALID_JSON')
         } else if (err.status === 413) {
-            sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Le body dépasse la taille autorisée (100 ko)')
+            sendError(res, 'PAYLOAD_TOO_LARGE')
         } else {
-            sendError(res, err.status, 'BAD_REQUEST', 'Requête invalide')
+            // Autre 4xx d'Express : on garde son statut, avec le corps d'erreur standard
+            res.status(err.status).json(toErrorBody('BAD_REQUEST'))
         }
         return
     }
 
     // Filet de sécurité : une contrainte d'unicité que le service n'a pas traduite
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        sendError(res, 409, 'CONFLICT', 'Cette ressource existe déjà')
+        sendError(res, 'CONFLICT')
         return
     }
 
     if (err instanceof Prisma.PrismaClientValidationError) {
-        sendError(res, 400, 'BAD_REQUEST', 'Données invalides')
+        sendError(res, 'BAD_REQUEST', 'Données invalides')
         return
     }
 
     // Le détail reste dans les logs du serveur, jamais dans la réponse
     console.error(err)
-    sendError(res, 500, 'INTERNAL_ERROR', 'Erreur interne du serveur')
+    sendError(res, 'INTERNAL_ERROR')
 }
 
 // Aucune route n'a répondu : 404 en JSON plutôt que la page HTML d'Express
 export function notFoundHandler(req: Request, res: Response): void {
-    sendError(res, 404, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} introuvable`)
+    sendError(res, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} introuvable`)
 }
